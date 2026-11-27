@@ -8,6 +8,7 @@ import com.example.scalys.models.PaymentStatus;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 
 public record OrderLookupResponse(String code, String productName, int quantity,
                                   String maskedPhone, String maskedEmail,
@@ -16,7 +17,8 @@ public record OrderLookupResponse(String code, String productName, int quantity,
                                   BigDecimal balanceAmount, Instant holdExpiresAt,
                                   BalanceMethod balanceMethod, PaymentStatus balanceStatus,
                                   String checkoutUrl, BigDecimal subtotal,
-                                  BigDecimal discountAmount, String promotionCode) {
+                                  BigDecimal discountAmount, String promotionCode,
+                                  List<OrderDetailResponse> details) {
     public static OrderLookupResponse from(Order order, String checkoutUrl) {
         String phone = order.getPhone();
         String email = order.getEmail();
@@ -32,6 +34,7 @@ public record OrderLookupResponse(String code, String productName, int quantity,
                 order.getOrderType() == OrderType.HOLD_DEPOSIT ? order.getBalanceAmount() : BigDecimal.ZERO,
                 order.getHoldExpiresAt(), order.getBalanceMethod(), order.getBalanceStatus(), checkoutUrl,
                 order.getSubtotal(), order.getDiscountAmount(), order.getPromotionCode() == null
-                        ? null : order.getPromotionCode().getCode());
+                        ? null : order.getPromotionCode().getCode(),
+                order.getDetails().stream().map(OrderDetailResponse::from).toList());
     }
 }

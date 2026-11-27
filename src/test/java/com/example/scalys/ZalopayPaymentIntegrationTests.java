@@ -125,6 +125,7 @@ class ZalopayPaymentIntegrationTests {
                 FulfillmentMethod.PICKUP, null,
                 List.of(new CartOrderRequest.Item(first.getId(), 2),
                         new CartOrderRequest.Item(second.getId(), 3)), "buyer@example.test"), null);
+        assertEquals(2, pending.details().size());
         assertEquals(1, first.getStockQuantity());
         assertEquals(1, second.getStockQuantity());
 
@@ -133,10 +134,10 @@ class ZalopayPaymentIntegrationTests {
 
         assertEquals(3, first.getStockQuantity());
         assertEquals(4, second.getStockQuantity());
-        for (var line : orders.findByCheckoutGroupForUpdate(orders.findById(pending.id()).orElseThrow().getCheckoutGroup())) {
-            assertEquals(PaymentStatus.FAILED, line.getPaymentStatus());
-            assertEquals(OrderStatus.CANCELLED, line.getStatus());
-        }
+        var failed = orders.findById(pending.id()).orElseThrow();
+        assertEquals(PaymentStatus.FAILED, failed.getPaymentStatus());
+        assertEquals(OrderStatus.CANCELLED, failed.getStatus());
+        assertEquals(2, failed.getDetails().size());
     }
 
     @Test

@@ -107,7 +107,7 @@ class PetHoldIntegrationTests {
     }
 
     @Test
-    void oneCartPaymentConfirmsEveryLineAtFullCartAmount() {
+    void oneCartPaymentConfirmsOneOrderAndEveryDetailAtFullCartAmount() {
         Product pet = pet("Cart VNPAY pet", 2, 100_000);
         Product supply = new Product("Cart VNPAY supply", null, BigDecimal.valueOf(50_000),
                 null, null, ProductStatus.AVAILABLE);
@@ -122,10 +122,10 @@ class PetHoldIntegrationTests {
         assertEquals(1, supply.getStockQuantity());
         assertEquals("00", payments.handleIpn(callback(checkout.paymentReference(), "30000000", "00", "00"))
                 .get("RspCode"));
-        assertEquals(2, orders.findByCheckoutGroupForUpdate(checkout.paymentReference()).size());
-        assertTrue(orders.findByCheckoutGroupForUpdate(checkout.paymentReference()).stream()
-                .allMatch(order -> order.getStatus() == OrderStatus.CONFIRMED
-                        && order.getPaymentStatus() == PaymentStatus.PAID));
+        var paid = orders.findById(checkout.id()).orElseThrow();
+        assertEquals(2, paid.getDetails().size());
+        assertEquals(OrderStatus.CONFIRMED, paid.getStatus());
+        assertEquals(PaymentStatus.PAID, paid.getPaymentStatus());
         assertEquals(ProductStatus.SOLD, pet.getStatus());
     }
 

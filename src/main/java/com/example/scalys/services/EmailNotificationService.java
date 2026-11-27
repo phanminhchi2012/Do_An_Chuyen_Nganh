@@ -62,15 +62,15 @@ public class EmailNotificationService {
                     + " (giờ Việt Nam).\nChốt mua tại: " + publicUrl + "/order-lookup"
                     + "\nNếu hủy hoặc quá hạn, tiền cọc không được hoàn.");
         else queue(order, "PURCHASE_PAID", "SCALYS - Xác nhận thanh toán",
-                "Shop đã nhận thanh toán cho " + order.getProduct().getName() + ".\nMã hóa đơn: "
+                "Shop đã nhận thanh toán cho " + detailSummary(order) + ".\nMã hóa đơn: "
                 + order.getPublicCode() + ".\nTra cứu: " + publicUrl + "/order-lookup"
                 + "\nNhập mã hóa đơn trong email này và số điện thoại đã dùng khi đặt hàng.");
     }
 
     public void queueOrderReceived(Order order) {
         queue(order, "ORDER_RECEIVED", "SCALYS - Mã hóa đơn " + order.getPublicCode(),
-                "Shop đã nhận đơn " + order.getPublicCode() + " cho " + order.getQuantity() + " "
-                + order.getProduct().getName() + ".\nĐơn đang chờ shop xác nhận."
+                "Shop đã nhận đơn " + order.getPublicCode() + " cho " + detailSummary(order)
+                + ".\nĐơn đang chờ shop xác nhận."
                 + "\nTra cứu tại: " + publicUrl + "/order-lookup"
                 + "\nNhập mã đơn trong email này và số điện thoại đã dùng khi đặt hàng.");
     }
@@ -86,6 +86,12 @@ public class EmailNotificationService {
         queue(order, "BALANCE_PAID", "SCALYS - Đơn giữ pet đã thanh toán đủ",
                 "Đơn " + order.getPublicCode() + " đã thanh toán đủ cho "
                 + order.getProduct().getName() + ".\nTra cứu: " + publicUrl + "/order-lookup");
+    }
+
+    private String detailSummary(Order order) {
+        return order.getDetails().stream()
+                .map(detail -> detail.getQuantity() + " " + detail.getProduct().getName())
+                .collect(java.util.stream.Collectors.joining(", "));
     }
 
     private void queue(Order order, String kind, String subject, String body) {

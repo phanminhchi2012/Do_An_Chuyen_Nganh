@@ -15,7 +15,7 @@ public class AdminDashboardRepository {
             + "AND (payment_status = 'PAID' OR payment_method = 'PAY_LATER')";
     private static final String SUCCESS_WITH_ALIAS = "o.order_type = 'PURCHASE' AND o.status = 'CONFIRMED' "
             + "AND (o.payment_status = 'PAID' OR o.payment_method = 'PAY_LATER')";
-    private static final String NET = "(unit_price * quantity - discount_amount)";
+    private static final String NET = "total_amount";
     private final JdbcTemplate jdbc;
 
     public AdminDashboardRepository(JdbcTemplate jdbc) { this.jdbc = jdbc; }
@@ -68,7 +68,9 @@ public class AdminDashboardRepository {
 
     public List<AdminDashboardResponse.CategorySale> categories() {
         return jdbc.query("SELECT p.kind, COALESCE(p.category, 'PET') AS category, "
-                + "SUM(" + NET + ") AS revenue FROM orders o JOIN products p ON p.id = o.product_id "
+                + "SUM(d.unit_price * d.quantity - d.discount_amount) AS revenue "
+                + "FROM orders o JOIN order_details d ON d.order_id = o.id "
+                + "JOIN products p ON p.id = d.product_id "
                 + "WHERE " + SUCCESS_WITH_ALIAS
                 + " GROUP BY p.kind, p.category ORDER BY revenue DESC LIMIT 6",
                 (rs, row) -> new AdminDashboardResponse.CategorySale(rs.getString("kind"),

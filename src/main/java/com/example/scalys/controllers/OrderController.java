@@ -14,7 +14,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
-import java.util.List;
 
 @RestController
 @RequestMapping("/api/orders")
@@ -39,9 +38,9 @@ public class OrderController {
 
     @PostMapping("/cart")
     @ResponseStatus(HttpStatus.CREATED)
-    public List<OrderResponse> createCartOrders(@Valid @RequestBody CartOrderRequest request,
+    public OrderResponse createCartOrder(@Valid @RequestBody CartOrderRequest request,
                                                 HttpServletRequest httpRequest) {
-        return orderService.createCartOrders(request, accountId(httpRequest));
+        return orderService.createCartOrder(request, accountId(httpRequest));
     }
 
     @PostMapping("/cart/vnpay")

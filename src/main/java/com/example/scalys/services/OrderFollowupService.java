@@ -109,10 +109,12 @@ public class OrderFollowupService {
         if (order.getStatus() != OrderStatus.CONFIRMED || (order.getPaymentMethod() != PaymentMethod.PAY_LATER
                 && order.getBalanceMethod() != BalanceMethod.COD))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Đơn không thể đánh dấu khách không nhận.");
-        Product product = products.findByIdForUpdate(order.getProduct().getId()).orElseThrow();
         order.setStatus(OrderStatus.NOT_RECEIVED);
-        OrderService.releaseReserved(order, product);
-        if (product.getKind() == ProductKind.PET) product.setStatus(ProductStatus.AVAILABLE);
+        OrderService.releaseReserved(order, products);
+        for (var detail : order.getDetails()) {
+            Product product = detail.getProduct();
+            if (product.getKind() == ProductKind.PET) product.setStatus(ProductStatus.AVAILABLE);
+        }
         promotions.settleForOrder(order);
         return AdminOrderResponse.from(order);
     }
@@ -132,10 +134,9 @@ public class OrderFollowupService {
         if (order == null || order.getPaymentMethod() != PaymentMethod.PAY_LATER
                 || order.getOrderType() != OrderType.PURCHASE || order.getStatus() != OrderStatus.NEW
                 || order.getCreatedAt().plus(24, ChronoUnit.HOURS).isAfter(Instant.now())) return;
-        Product product = products.findByIdForUpdate(order.getProduct().getId()).orElseThrow();
-        if (product.getKind() == ProductKind.SERVICE) return;
+        if (order.getProduct().getKind() == ProductKind.SERVICE) return;
         order.setStatus(OrderStatus.CANCELLED);
-        OrderService.releaseReserved(order, product);
+        OrderService.releaseReserved(order, products);
         promotions.settleForOrder(order);
     }
 

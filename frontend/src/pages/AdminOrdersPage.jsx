@@ -63,13 +63,20 @@ function OrderCard({ order, busy, expanded, onToggle, onAction }) {
     <article className={`admin-order-card${expanded ? ' admin-order-card--expanded' : ''}`} aria-labelledby={`order-${order.id}-code`}>
       <div className="admin-order-summary">
         <div className="admin-order-summary__id"><strong id={`order-${order.id}-code`}>{code}</strong><small>{dateFormatter.format(new Date(order.createdAt))}</small></div>
-        <div className="admin-order-summary__product"><a href={`/products/${order.productId}`}>{order.productName}</a><small>Số lượng: {order.quantity || 1}{order.orderType === 'HOLD_DEPOSIT' ? ' · Giữ pet' : ''}</small></div>
+        <div className="admin-order-summary__product">{order.details?.length > 1 ? <strong>{order.details.length} mặt hàng</strong> : <a href={`/products/${order.productId}`}>{order.productName}</a>}<small>Số lượng: {order.quantity || 1}{order.orderType === 'HOLD_DEPOSIT' ? ' · Giữ pet' : ''}</small></div>
         <div className="admin-order-summary__customer"><strong>{order.customerName}</strong><a href={`tel:${order.phone}`}>{order.phone}</a></div>
         <div className="admin-order-summary__amount"><strong>{formatPrice(order.totalPrice)}</strong><small>{paymentMethodLabel(order)}</small></div>
         <div className="admin-order-summary__state"><span className={`order-status order-status--${order.status.toLowerCase()}`}>{statusLabels[order.status]}</span><small className={isPendingCodOrder(order) ? 'admin-order-needs-call' : undefined}>{isPendingCodOrder(order) ? 'Cần gọi xác nhận' : paymentLabels[order.paymentStatus] || '—'}</small></div>
         <button className="admin-order-toggle" type="button" aria-expanded={expanded} onClick={onToggle}>{expanded ? 'Thu gọn' : 'Chi tiết'} <span aria-hidden="true">{expanded ? '↑' : '↓'}</span></button>
       </div>
       {expanded && <div className="admin-order-details">
+        <div className="admin-order-line-items"><strong>Sản phẩm trong đơn</strong>
+          <ul>{order.details?.map((detail) => <li key={detail.productId}>
+            <a href={`/products/${detail.productId}`}>{detail.productName}</a>
+            <span>{detail.quantity} × {formatPrice(detail.unitPrice)}{detail.discountAmount > 0 ? ` − ${formatPrice(detail.discountAmount)}` : ''} = {formatPrice(detail.totalPrice)}</span>
+          </li>)}</ul>
+          <p>Tổng đơn: <strong>{formatPrice(order.totalPrice)}</strong></p>
+        </div>
         <div className="admin-order-details__grid">
           <div><span>Liên hệ</span><strong>{order.email || 'Chưa có email'}</strong><a href={`tel:${order.phone}`}>{order.phone}</a></div>
           <div><span>Nhận hàng</span><strong>{fulfillmentLabels[order.fulfillmentMethod] || order.fulfillmentMethod}</strong><p>{order.address || 'Chưa có địa chỉ'}</p>{order.requestedDate && <p>Ngày hẹn: {new Date(`${order.requestedDate}T00:00:00`).toLocaleDateString('vi-VN')}</p>}</div>

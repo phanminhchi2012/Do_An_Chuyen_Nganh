@@ -66,8 +66,11 @@ class PromotionIntegrationTests {
     void billSevenRequiresStrictlyMoreThanOneMillion() {
         var owner = customer();
         var product = supply(1_000_000);
+        String prefix = "M" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase();
+        promotions.create(new PromotionRequest(prefix, "Ngưỡng thử 1 triệu", BigDecimal.valueOf(7),
+                BigDecimal.valueOf(1_000_001), false, true, Instant.now(), null));
         String bill = promotions.myCodes(owner.getId()).stream()
-                .filter(code -> code.code().startsWith("BILL7-"))
+                .filter(code -> code.code().startsWith(prefix + "-"))
                 .findFirst().orElseThrow().code();
         var request = new PromotionQuoteRequest(
                 List.of(new PromotionQuoteRequest.Item(product.getId(), 1)), List.of(bill));
@@ -86,14 +89,13 @@ class PromotionIntegrationTests {
         var first = supply(1);
         var second = supply(1);
         var third = supply(1);
-        var lines = orders.createCartOrders(new CartOrderRequest("Khách thử", "0912345678", null,
+        var order = orders.createCartOrder(new CartOrderRequest("Khách thử", "0912345678", null,
                 FulfillmentMethod.PICKUP, null, List.of(
                 new CartOrderRequest.Item(first.getId(), 1),
                 new CartOrderRequest.Item(second.getId(), 1),
                 new CartOrderRequest.Item(third.getId(), 1)), owner.getEmail(), List.of(code)), owner.getId());
-        assertEquals(0, lines.stream().map(line -> line.discountAmount())
-                .reduce(BigDecimal.ZERO, BigDecimal::add).compareTo(BigDecimal.valueOf(2)));
-        lines.forEach(line -> assertTrue(line.discountAmount().compareTo(line.subtotal()) <= 0));
+        assertEquals(0, order.discountAmount().compareTo(BigDecimal.valueOf(2)));
+        order.details().forEach(detail -> assertTrue(detail.discountAmount().compareTo(detail.subtotal()) <= 0));
     }
 
     @Test
@@ -102,7 +104,7 @@ class PromotionIntegrationTests {
         var product = supply(200_000);
         String welcome = promotions.myCodes(owner.getId()).stream()
                 .filter(code -> code.newCustomerOnly()).findFirst().orElseThrow().code();
-        var first = orders.createCartOrders(cart(product.getId(), owner.getEmail(), welcome), owner.getId()).getFirst();
+        var first = orders.createCartOrder(cart(product.getId(), owner.getEmail(), welcome), owner.getId());
         assertEquals(0, first.paymentAmount().compareTo(BigDecimal.valueOf(190_000)));
         assertEquals(0, first.discountAmount().compareTo(BigDecimal.valueOf(10_000)));
         assertEquals("RESERVED", status(owner.getId(), welcome));
@@ -110,7 +112,7 @@ class PromotionIntegrationTests {
         assertEquals("AVAILABLE", status(owner.getId(), welcome));
         assertNull(accountRepository.findById(owner.getId()).orElseThrow().getFirstPurchaseCompletedAt());
 
-        var second = orders.createCartOrders(cart(product.getId(), owner.getEmail(), welcome), owner.getId()).getFirst();
+        var second = orders.createCartOrder(cart(product.getId(), owner.getEmail(), welcome), owner.getId());
         orders.updateStatus(second.id(), OrderStatus.CONFIRMED);
         var used = promotions.myCodes(owner.getId()).stream()
                 .filter(item -> item.code().equals(welcome)).findFirst().orElseThrow();
@@ -120,7 +122,7 @@ class PromotionIntegrationTests {
         assertNotNull(accountRepository.findById(owner.getId()).orElseThrow().getFirstPurchaseCompletedAt());
         assertThrows(ResponseStatusException.class, () -> promotions.quote(new PromotionQuoteRequest(
                 List.of(new PromotionQuoteRequest.Item(product.getId(), 1)), List.of(welcome)), owner.getId()));
-        assertThrows(ResponseStatusException.class, () -> orders.createCartOrders(
+        assertThrows(ResponseStatusException.class, () -> orders.createCartOrder(
                 cart(product.getId(), owner.getEmail(), welcome), owner.getId()));
     }
 
@@ -130,7 +132,7 @@ class PromotionIntegrationTests {
         var product = supply(200_000);
         String welcome = promotions.myCodes(owner.getId()).stream()
                 .filter(code -> code.newCustomerOnly()).findFirst().orElseThrow().code();
-        var order = orders.createCartOrders(cart(product.getId(), owner.getEmail(), welcome), owner.getId()).getFirst();
+        var order = orders.createCartOrder(cart(product.getId(), owner.getEmail(), welcome), owner.getId());
         orders.updateStatus(order.id(), OrderStatus.CONFIRMED);
         assertEquals("USED", status(owner.getId(), welcome));
         followup.notReceived(order.id());

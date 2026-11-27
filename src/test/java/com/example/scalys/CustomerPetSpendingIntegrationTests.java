@@ -69,7 +69,8 @@ class CustomerPetSpendingIntegrationTests {
         supply = products.saveAndFlush(supply);
 
         var discounted = saveOrder(pet, customer, 2, OrderStatus.CONFIRMED);
-        jdbc.update("UPDATE orders SET discount_amount = 25000 WHERE id = ?", discounted.getId());
+        jdbc.update("UPDATE orders SET discount_amount = 25000, total_amount = 175000 WHERE id = ?", discounted.getId());
+        jdbc.update("UPDATE order_details SET discount_amount = 25000 WHERE order_id = ?", discounted.getId());
         saveOrder(pet, customer, 1, OrderStatus.NEW);
         saveOrder(pet, customer, 1, OrderStatus.CANCELLED);
         saveOrder(pet, null, 1, OrderStatus.CONFIRMED);

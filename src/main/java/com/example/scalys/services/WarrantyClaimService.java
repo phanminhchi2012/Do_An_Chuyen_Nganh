@@ -105,8 +105,11 @@ public class WarrantyClaimService {
                 }
             }
         });
+        String productNames = order.getDetails().stream().map(detail -> detail.getProduct().getName())
+                .collect(java.util.stream.Collectors.joining(", "));
+        if (productNames.length() > 255) productNames = productNames.substring(0, 252) + "...";
         return claims.saveAndFlush(new WarrantyClaim(order.getId(), order.getPublicCode(),
-                order.getProduct().getName(), cleanName, cleanPhone, cleanEmail, cleanDescription,
+                productNames, cleanName, cleanPhone, cleanEmail, cleanDescription,
                 fileName, type)).getId();
     }
 

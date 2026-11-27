@@ -124,11 +124,8 @@ public class VnpayPaymentService {
                     if (line.getOrderType() == OrderType.HOLD_DEPOSIT) {
                         line.activateDeposit(paidAt);
                     } else {
-                        Product product = products.findByIdForUpdate(line.getProduct().getId())
-                                .orElseThrow(() -> new IllegalStateException("Product for payment order is missing"));
                         line.setStatus(OrderStatus.CONFIRMED);
-                        if (product.getKind() == ProductKind.PET && product.getStockQuantity() == 0)
-                            product.setStatus(ProductStatus.SOLD);
+                        OrderService.markSold(line, products);
                     }
                     notifications.queuePaid(line);
                 }
@@ -225,10 +222,8 @@ public class VnpayPaymentService {
 
     private void cancelAndRelease(Order order) {
         if (order.getStatus() != OrderStatus.NEW) return;
-        Product product = products.findByIdForUpdate(order.getProduct().getId())
-                .orElseThrow(() -> new IllegalStateException("Product for payment order is missing"));
         order.setStatus(OrderStatus.CANCELLED);
-        OrderService.releaseReserved(order, product);
+        OrderService.releaseReserved(order, products);
     }
 
     private List<Order> paymentLines(Order head) {

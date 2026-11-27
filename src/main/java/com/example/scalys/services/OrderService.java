@@ -6,6 +6,7 @@ import com.example.scalys.dtos.CartOrderRequest;
 import com.example.scalys.dtos.OrderResponse;
 import com.example.scalys.models.FulfillmentMethod;
 import com.example.scalys.models.Order;
+import com.example.scalys.models.OrderDetail;
 import com.example.scalys.models.OrderStatus;
 import com.example.scalys.models.Product;
 import com.example.scalys.models.ProductStatus;
@@ -30,7 +31,6 @@ import java.util.UUID;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.Set;
-import java.math.BigDecimal;
 import java.security.SecureRandom;
 
 @Service
@@ -180,16 +180,16 @@ public class OrderService {
     }
 
     @Transactional
-    public List<OrderResponse> createCartOrders(CartOrderRequest request) {
-        return createCartOrders(request, null);
+    public OrderResponse createCartOrder(CartOrderRequest request) {
+        return createCartOrder(request, null);
     }
 
     @Transactional
-    public List<OrderResponse> createCartOrders(CartOrderRequest request, Long customerAccountId) {
-        return createCartOrders(request, customerAccountId, true);
+    public OrderResponse createCartOrder(CartOrderRequest request, Long customerAccountId) {
+        return createCartOrder(request, customerAccountId, true);
     }
 
-    private List<OrderResponse> createCartOrders(CartOrderRequest request, Long customerAccountId,
+    private OrderResponse createCartOrder(CartOrderRequest request, Long customerAccountId,
                                                   boolean sendReceipt) {
         if (request.email() == null || request.email().isBlank())
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vui lòng nhập email.");
@@ -203,28 +203,47 @@ public class OrderService {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Sản phẩm bị lặp trong giỏ hàng.");
             }
         }
-        // Lock in the same order for concurrent carts. An error rolls back every stock change.
-        List<OrderResponse> created = request.items().stream()
-                .sorted(Comparator.comparing(CartOrderRequest.Item::productId))
-                .map(item -> {
-                    Product product = productRepository.findByIdForUpdate(item.productId())
-                            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy sản phẩm trong giỏ."));
-                    if (product.getKind() != ProductKind.SUPPLY && product.getKind() != ProductKind.PET) {
-                        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Dịch vụ cần gửi yêu cầu riêng.");
-                    }
-                    return createOrder(new OrderRequest(item.productId(), request.customerName(), request.phone(),
-                            request.address(), request.fulfillmentMethod(), request.note(), item.quantity(),
-                            null, PaymentMethod.PAY_LATER, false, false, request.email()), "127.0.0.1",
-                            customerAccountId, sendReceipt, false);
-                })
-                .toList();
-        String group = UUID.randomUUID().toString().replace("-", "");
-        List<Order> lines = created.stream().map(line -> orderRepository.findById(line.id()).orElseThrow()).toList();
-        lines.forEach(line -> line.setCheckoutGroup(group));
-        promotions.applyToPurchase(lines, customerAccountId, request.promotionCodes(), group,
+        CustomerAccount customerAccount = customerAccountId == null ? null : customerAccounts.findById(customerAccountId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Tài khoản không còn hợp lệ."));
+        String email = customerAccount == null ? request.email() : customerAccount.getEmail();
+        String address = blankToNull(request.address());
+        if (request.fulfillmentMethod() == FulfillmentMethod.DELIVERY && address == null)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vui lòng nhập địa chỉ giao hàng.");
+
+        // Lock products in a stable order. One transaction reserves the entire cart.
+        List<CartOrderRequest.Item> items = request.items().stream()
+                .sorted(Comparator.comparing(CartOrderRequest.Item::productId)).toList();
+        List<Product> products = items.stream().map(item -> {
+            Product product = productRepository.findByIdForUpdate(item.productId())
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy sản phẩm trong giỏ."));
+            if (product.getKind() != ProductKind.SUPPLY && product.getKind() != ProductKind.PET)
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Dịch vụ cần gửi yêu cầu riêng.");
+            if (product.getStatus() != ProductStatus.AVAILABLE || product.getStockQuantity() < item.quantity())
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Shop hiện chỉ còn " + product.getStockQuantity() + " sản phẩm " + product.getName() + ".");
+            return product;
+        }).toList();
+        Order order = new Order(products.getFirst(),
+                customerAccount == null ? request.customerName().trim() : customerAccount.getFullName(),
+                customerAccount == null || customerAccount.getPhone() == null ? request.phone() : customerAccount.getPhone(),
+                address, request.fulfillmentMethod(), blankToNull(request.note()), items.getFirst().quantity(), null);
+        for (int index = 1; index < items.size(); index++)
+            order.addDetail(products.get(index), items.get(index).quantity());
+        order.setPublicCode(newPublicCode());
+        order.setEmail(blankToNull(email));
+        order.setCustomerAccount(customerAccount);
+        promotions.applyToPurchase(List.of(order), customerAccountId, request.promotionCodes(), order.getPublicCode(),
                 Instant.now().plus(sendReceipt ? 24 : 15,
                         sendReceipt ? ChronoUnit.HOURS : ChronoUnit.MINUTES));
-        return lines.stream().map(line -> OrderResponse.from(line, null)).toList();
+        for (int index = 0; index < items.size(); index++) {
+            Product product = products.get(index);
+            product.setStockQuantity(product.getStockQuantity() - items.get(index).quantity());
+            if (product.getKind() == ProductKind.PET && product.getStockQuantity() == 0)
+                product.setStatus(ProductStatus.HELD);
+        }
+        orderRepository.save(order);
+        if (sendReceipt) notifications.queueOrderReceived(order);
+        return OrderResponse.from(order, null);
     }
 
     @Transactional
@@ -235,19 +254,10 @@ public class OrderService {
     @Transactional
     public OrderResponse createCartVnpay(CartOrderRequest request, String customerIp, Long customerAccountId) {
         vnpayGateway.requireConfigured();
-        List<OrderResponse> created = createCartOrders(request, customerAccountId, false);
-        String group = orderRepository.findById(created.get(0).id()).orElseThrow().getCheckoutGroup();
+        OrderResponse created = createCartOrder(request, customerAccountId, false);
+        Order head = orderRepository.findById(created.id()).orElseThrow();
         Instant expiresAt = Instant.now().plus(15, ChronoUnit.MINUTES);
-        BigDecimal total = BigDecimal.ZERO;
-        Order head = null;
-        for (OrderResponse line : created) {
-            Order order = orderRepository.findById(line.id()).orElseThrow();
-            if (head == null) head = order;
-            total = total.add(order.getTotalPrice());
-            order.setCheckoutGroup(group);
-            order.beginVnpayPayment(head == order ? group : UUID.randomUUID().toString().replace("-", ""), expiresAt);
-        }
-        head.setPaymentAmount(total);
+        head.beginVnpayPayment(UUID.randomUUID().toString().replace("-", ""), expiresAt);
         vnpayGateway.amountInVnpayUnits(head);
         return OrderResponse.from(head, vnpayGateway.createCheckoutUrl(head, customerIp));
     }
@@ -255,21 +265,11 @@ public class OrderService {
     @Transactional
     public OrderResponse createCartZalopayPending(CartOrderRequest request, Long customerAccountId) {
         zalopayGateway.requireConfigured();
-        List<OrderResponse> created = createCartOrders(request, customerAccountId, false);
-        String group = orderRepository.findById(created.get(0).id()).orElseThrow().getCheckoutGroup();
+        OrderResponse created = createCartOrder(request, customerAccountId, false);
+        Order head = orderRepository.findById(created.id()).orElseThrow();
         Instant expiresAt = Instant.now().plus(15, ChronoUnit.MINUTES);
-        BigDecimal total = BigDecimal.ZERO;
-        Order head = null;
-        for (OrderResponse line : created) {
-            Order order = orderRepository.findById(line.id()).orElseThrow();
-            if (head == null) head = order;
-            total = total.add(order.getTotalPrice());
-            order.setCheckoutGroup(group);
-            order.beginZalopayPayment(head == order ? zalopayGateway.newReference()
-                    : UUID.randomUUID().toString().replace("-", ""), expiresAt);
-        }
-        head.setPaymentAmount(total);
-        zalopayGateway.amountInDong(total);
+        head.beginZalopayPayment(zalopayGateway.newReference(), expiresAt);
+        zalopayGateway.amountInDong(head.getPaymentAmount());
         return OrderResponse.from(head, null);
     }
 
@@ -282,10 +282,12 @@ public class OrderService {
                 : orderRepository.findByCheckoutGroupForUpdate(head.getCheckoutGroup());
         for (Order line : lines) {
             if (line.getPaymentStatus() != PaymentStatus.PENDING || line.getStatus() != OrderStatus.NEW) continue;
-            Product product = productRepository.findByIdForUpdate(line.getProduct().getId()).orElseThrow();
             line.setPaymentStatus(PaymentStatus.FAILED);
             line.setStatus(OrderStatus.CANCELLED);
-            releaseReserved(line, product);
+            for (OrderDetail detail : line.getDetails()) {
+                Product product = productRepository.findByIdForUpdate(detail.getProduct().getId()).orElseThrow();
+                releaseReserved(detail, product);
+            }
         }
         promotions.settleForOrder(head);
     }
@@ -338,26 +340,47 @@ public class OrderService {
             }
         }
 
-        Product product = productRepository.findByIdForUpdate(order.getProduct().getId())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy sản phẩm."));
         if (order.getOrderType() == OrderType.HOLD_DEPOSIT && targetStatus == OrderStatus.CONFIRMED) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Đơn giữ cọc cần thanh toán đủ phần còn lại trước khi xác nhận.");
         }
 
         order.setStatus(targetStatus);
-        if (targetStatus == OrderStatus.CANCELLED) releaseReserved(order, product);
-        else if (product.getKind() == ProductKind.PET && product.getStockQuantity() == 0)
-            product.setStatus(ProductStatus.SOLD);
+        for (OrderDetail detail : order.getDetails()) {
+            Product product = productRepository.findByIdForUpdate(detail.getProduct().getId())
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy sản phẩm."));
+            if (targetStatus == OrderStatus.CANCELLED) releaseReserved(detail, product);
+            else if (product.getKind() == ProductKind.PET && product.getStockQuantity() == 0)
+                product.setStatus(ProductStatus.SOLD);
+        }
         promotions.settleForOrder(order);
         return AdminOrderResponse.from(order);
     }
 
     static void releaseReserved(Order order, Product product) {
+        releaseReserved(order.getDetails().getFirst(), product);
+    }
+
+    static void releaseReserved(OrderDetail detail, Product product) {
         if (product.getKind() == ProductKind.PET || product.getKind() == ProductKind.SUPPLY) {
-            product.setStockQuantity(product.getStockQuantity() + order.getQuantity());
+            product.setStockQuantity(product.getStockQuantity() + detail.getQuantity());
             if (product.getKind() == ProductKind.PET && product.getStatus() == ProductStatus.HELD)
                 product.setStatus(ProductStatus.AVAILABLE);
+        }
+    }
+
+    static void releaseReserved(Order order, ProductRepository products) {
+        for (OrderDetail detail : order.getDetails()) {
+            Product product = products.findByIdForUpdate(detail.getProduct().getId()).orElseThrow();
+            releaseReserved(detail, product);
+        }
+    }
+
+    static void markSold(Order order, ProductRepository products) {
+        for (OrderDetail detail : order.getDetails()) {
+            Product product = products.findByIdForUpdate(detail.getProduct().getId()).orElseThrow();
+            if (product.getKind() == ProductKind.PET && product.getStockQuantity() == 0)
+                product.setStatus(ProductStatus.SOLD);
         }
     }
 

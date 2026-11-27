@@ -11,6 +11,7 @@ import java.math.BigDecimal;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 
 public record AdminOrderResponse(
         Long id,
@@ -37,7 +38,8 @@ public record AdminOrderResponse(
         BigDecimal paymentAmount,
         BigDecimal subtotal,
         BigDecimal discountAmount,
-        String promotionCode
+        String promotionCode,
+        List<OrderDetailResponse> details
 ) {
     public static AdminOrderResponse from(Order order) {
         return new AdminOrderResponse(
@@ -49,7 +51,8 @@ public record AdminOrderResponse(
                 order.getOrderType(), order.getHoldExpiresAt(), order.getBalanceMethod(),
                 order.getBalanceStatus(), order.getPaymentAmount(), order.getSubtotal(),
                 order.getDiscountAmount(), order.getPromotionCode() == null
-                        ? null : order.getPromotionCode().getCode()
+                        ? null : order.getPromotionCode().getCode(),
+                order.getDetails().stream().map(OrderDetailResponse::from).toList()
         );
     }
 }

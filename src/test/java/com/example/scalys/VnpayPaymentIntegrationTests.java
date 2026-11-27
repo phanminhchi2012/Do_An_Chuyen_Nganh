@@ -2,6 +2,7 @@ package com.example.scalys;
 
 import com.example.scalys.dtos.OrderRequest;
 import com.example.scalys.dtos.OrderResponse;
+import com.example.scalys.dtos.CartOrderRequest;
 import com.example.scalys.dtos.CustomerAccountRequests;
 import com.example.scalys.models.FulfillmentMethod;
 import com.example.scalys.models.OrderStatus;
@@ -60,6 +61,32 @@ class VnpayPaymentIntegrationTests {
     @Autowired VnpayPaymentService payments;
     @Autowired CustomerAccountService customerAccounts;
     @Autowired PromotionService promotions;
+
+    @Test
+    void cartPaymentConfirmsOneOrderWithTwoDetails() {
+        Product first = new Product("VNPay cart first", null, BigDecimal.valueOf(100_000),
+                null, null, ProductStatus.AVAILABLE);
+        first.updateCatalog(ProductKind.SUPPLY, ProductCategory.LIGHTING, 2);
+        Product second = new Product("VNPay cart second", null, BigDecimal.valueOf(50_000),
+                null, null, ProductStatus.AVAILABLE);
+        second.updateCatalog(ProductKind.SUPPLY, ProductCategory.FOOD, 2);
+        products.saveAndFlush(first);
+        products.saveAndFlush(second);
+        long before = orders.count();
+        OrderResponse created = orderService.createCartVnpay(new CartOrderRequest("Khách thử", "0912345678",
+                null, FulfillmentMethod.PICKUP, null, List.of(
+                new CartOrderRequest.Item(first.getId(), 2),
+                new CartOrderRequest.Item(second.getId(), 1)), "buyer@example.test"), "127.0.0.1");
+        assertEquals(before + 1, orders.count());
+        assertEquals(2, created.details().size());
+        assertEquals("25000000", query(URI.create(created.checkoutUrl()).getRawQuery()).get("vnp_Amount"));
+        assertEquals("00", payments.handleIpn(callback(created.paymentReference(), "25000000", "00", "00"))
+                .get("RspCode"));
+        assertEquals(OrderStatus.CONFIRMED, orders.findById(created.id()).orElseThrow().getStatus());
+        assertEquals(PaymentStatus.PAID, orders.findById(created.id()).orElseThrow().getPaymentStatus());
+        assertEquals(0, first.getStockQuantity());
+        assertEquals(1, second.getStockQuantity());
+    }
 
     @Test
     void failedDiscountedPaymentReleasesCodeAndSuccessfulRetryConsumesIt() {

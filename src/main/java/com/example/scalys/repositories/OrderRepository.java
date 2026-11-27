@@ -6,7 +6,6 @@ import com.example.scalys.models.PaymentStatus;
 import com.example.scalys.models.OrderType;
 import com.example.scalys.models.PaymentMethod;
 import jakarta.persistence.LockModeType;
-import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -26,8 +25,10 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
             "and o.fulfillmentMethod <> com.example.scalys.models.FulfillmentMethod.SERVICE")
     long countPendingCodOrders();
 
-    boolean existsByProductId(Long productId);
-    boolean existsByProductIdAndStatus(Long productId, OrderStatus status);
+    @Query("select count(o) > 0 from Order o join o.details d where d.product.id = :productId")
+    boolean existsByProductId(@Param("productId") Long productId);
+    @Query("select count(o) > 0 from Order o join o.details d where d.product.id = :productId and o.status = :status")
+    boolean existsByProductIdAndStatus(@Param("productId") Long productId, @Param("status") OrderStatus status);
     boolean existsByPublicCode(String publicCode);
     @Query("select count(o) > 0 from Order o where o.customerAccount.id = :accountId " +
             "and o.orderType = com.example.scalys.models.OrderType.PURCHASE " +
@@ -36,12 +37,9 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     boolean existsSuccessfulPurchaseByAccountId(@Param("accountId") Long accountId);
     List<Order> findByPromotionCodeId(Long promotionCodeId);
     Optional<Order> findByPublicCodeAndPhone(String publicCode, String phone);
-    @EntityGraph(attributePaths = "product")
     Page<Order> findByCustomerAccountIdOrderByCreatedAtDescIdDesc(Long customerAccountId, Pageable pageable);
-    @EntityGraph(attributePaths = "product")
     List<Order> findAllByOrderByCreatedAtDescIdDesc();
 
-    @EntityGraph(attributePaths = "product")
     List<Order> findByStatusOrderByCreatedAtDescIdDesc(OrderStatus status);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

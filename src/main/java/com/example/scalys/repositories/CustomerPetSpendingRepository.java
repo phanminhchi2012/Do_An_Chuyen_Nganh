@@ -8,13 +8,14 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public class CustomerPetSpendingRepository {
-    private static final String COMPLETED_PET_PURCHASE = " FROM orders o JOIN products p ON p.id = o.product_id "
+    private static final String COMPLETED_PET_PURCHASE = " FROM orders o JOIN order_details d ON d.order_id = o.id "
+            + "JOIN products p ON p.id = d.product_id "
             + "WHERE o.customer_account_id IS NOT NULL AND p.kind = 'PET' AND o.status = 'CONFIRMED' "
             + "AND ((o.order_type = 'PURCHASE' "
             + "AND (o.payment_status = 'PAID' OR o.payment_method = 'PAY_LATER')) "
             + "OR (o.order_type = 'HOLD_DEPOSIT' AND o.payment_status = 'PAID' "
             + "AND o.balance_status = 'PAID'))";
-    private static final String NET_TOTAL = "SUM(o.unit_price * o.quantity - o.discount_amount)";
+    private static final String NET_TOTAL = "SUM(d.unit_price * d.quantity - d.discount_amount)";
     private final JdbcTemplate jdbc;
 
     public CustomerPetSpendingRepository(JdbcTemplate jdbc) {

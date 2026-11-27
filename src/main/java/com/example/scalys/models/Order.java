@@ -1,6 +1,7 @@
 package com.example.scalys.models;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.CascadeType;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -10,11 +11,16 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 
 import java.time.Instant;
 import java.time.LocalDate;
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+import java.math.RoundingMode;
 
 @Entity
 @Table(name = "orders")
@@ -24,9 +30,9 @@ public class Order {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "product_id", nullable = false)
-    private Product product;
+    @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("id ASC")
+    private List<OrderDetail> details = new ArrayList<>();
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "customer_account_id")
@@ -58,14 +64,11 @@ public class Order {
     @Column(columnDefinition = "text")
     private String note;
 
-    @Column(nullable = false)
-    private Integer quantity = 1;
-
-    @Column(name = "unit_price", nullable = false, precision = 12, scale = 2)
-    private BigDecimal unitPrice;
-
     @Column(name = "payment_amount", nullable = false, precision = 12, scale = 2)
     private BigDecimal paymentAmount;
+
+    @Column(name = "total_amount", nullable = false, precision = 12, scale = 2)
+    private BigDecimal totalAmount;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "order_type", nullable = false, length = 20)
@@ -141,14 +144,12 @@ public class Order {
 
     public Order(Product product, String customerName, String phone, String address,
                  FulfillmentMethod fulfillmentMethod, String note, int quantity, LocalDate requestedDate) {
-        this.product = product;
+        addDetail(product, quantity);
         this.customerName = customerName;
         this.phone = phone;
         this.address = address;
         this.fulfillmentMethod = fulfillmentMethod;
         this.note = note;
-        this.quantity = quantity;
-        this.unitPrice = product.getPrice();
         this.paymentAmount = getTotalPrice();
         this.requestedDate = requestedDate;
         this.status = OrderStatus.NEW;
@@ -160,7 +161,17 @@ public class Order {
     }
 
     public Product getProduct() {
-        return product;
+        return details.getFirst().getProduct();
+    }
+
+    public List<OrderDetail> getDetails() { return List.copyOf(details); }
+
+    public void addDetail(Product product, int quantity) {
+        if (quantity < 1 || details.stream().anyMatch(detail -> detail.getProduct().getId().equals(product.getId())))
+            throw new IllegalArgumentException("Invalid or duplicate order detail");
+        details.add(new OrderDetail(this, product, quantity));
+        totalAmount = getSubtotal().subtract(discountAmount);
+        paymentAmount = totalAmount;
     }
 
     public CustomerAccount getCustomerAccount() { return customerAccount; }
@@ -170,7 +181,24 @@ public class Order {
     public void applyPromotion(CustomerPromotionCode code, BigDecimal amount) {
         this.promotionCode = code;
         this.discountAmount = amount;
-        this.paymentAmount = getTotalPrice();
+        BigDecimal subtotal = getSubtotal();
+        BigDecimal allocated = BigDecimal.ZERO;
+        for (OrderDetail detail : details) {
+            BigDecimal share = amount.multiply(detail.getSubtotal()).divide(subtotal, 0, RoundingMode.DOWN);
+            detail.setDiscountAmount(share);
+            allocated = allocated.add(share);
+        }
+        BigDecimal remainder = amount.subtract(allocated);
+        for (OrderDetail detail : details) {
+            if (remainder.signum() <= 0) break;
+            if (detail.getDiscountAmount().compareTo(detail.getSubtotal()) < 0) {
+                detail.setDiscountAmount(detail.getDiscountAmount().add(BigDecimal.ONE));
+                remainder = remainder.subtract(BigDecimal.ONE);
+            }
+        }
+        if (remainder.signum() != 0) throw new IllegalArgumentException("Discount exceeds order subtotal");
+        this.totalAmount = getSubtotal().subtract(amount);
+        this.paymentAmount = totalAmount;
     }
 
     public OrderStatus getStatus() {
@@ -203,10 +231,9 @@ public class Order {
         return note;
     }
 
-    public int getQuantity() { return quantity; }
-    public BigDecimal getUnitPrice() { return unitPrice; }
-    public BigDecimal getSubtotal() { return unitPrice.multiply(BigDecimal.valueOf(quantity)); }
-    public BigDecimal getTotalPrice() { return getSubtotal().subtract(discountAmount); }
+    public int getQuantity() { return details.stream().mapToInt(OrderDetail::getQuantity).sum(); }
+    public BigDecimal getSubtotal() { return details.stream().map(OrderDetail::getSubtotal).reduce(BigDecimal.ZERO, BigDecimal::add); }
+    public BigDecimal getTotalPrice() { return totalAmount; }
     public BigDecimal getPaymentAmount() { return paymentAmount; }
     public OrderType getOrderType() { return orderType; }
     public Instant getDepositConsentAt() { return depositConsentAt; }

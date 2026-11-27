@@ -34,8 +34,9 @@ export default function OrderLookupDetails({ order, code, phone, onUpdated, comp
     && new Date(order.holdExpiresAt).getTime() > Date.now()
 
   return <div className={`order-lookup-result${compact ? ' account-invoice__result' : ''}`} role="status">
-    <h2>{order.productName}</h2>
+    <h2>{order.details?.length > 1 ? `${order.details.length} mặt hàng` : order.productName}</h2>
     <p>Mã đơn <strong>{order.code}</strong> · Số lượng <strong>{order.quantity}</strong></p>
+    <ul>{order.details?.map((detail) => <li key={detail.productId}>{detail.productName} × {detail.quantity}: {formatPrice(detail.totalPrice)}</li>)}</ul>
     <p>Trạng thái: <strong>{statuses[order.status] || order.status}</strong></p>
     <p>Khách: {order.maskedPhone} {order.maskedEmail && `· ${order.maskedEmail}`}</p>
     <p>Tổng giá trị: <strong>{formatPrice(order.totalPrice)}</strong></p>

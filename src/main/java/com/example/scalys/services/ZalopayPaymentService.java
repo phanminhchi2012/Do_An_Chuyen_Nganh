@@ -5,9 +5,6 @@ import com.example.scalys.models.Order;
 import com.example.scalys.models.OrderStatus;
 import com.example.scalys.models.PaymentMethod;
 import com.example.scalys.models.PaymentStatus;
-import com.example.scalys.models.Product;
-import com.example.scalys.models.ProductKind;
-import com.example.scalys.models.ProductStatus;
 import com.example.scalys.repositories.OrderRepository;
 import com.example.scalys.repositories.ProductRepository;
 import org.springframework.http.HttpStatus;
@@ -115,9 +112,7 @@ public class ZalopayPaymentService {
                         line.setPaymentStatus(PaymentStatus.PAID);
                         line.recordZalopayPayment(transactionId, paidAt);
                         line.setStatus(OrderStatus.CONFIRMED);
-                        Product product = products.findByIdForUpdate(line.getProduct().getId()).orElseThrow();
-                        if (product.getKind() == ProductKind.PET && product.getStockQuantity() == 0)
-                            product.setStatus(ProductStatus.SOLD);
+                        OrderService.markSold(line, products);
                         notifications.queuePaid(line);
                     }
                 } else {
@@ -162,9 +157,8 @@ public class ZalopayPaymentService {
 
     private void cancelAndRelease(Order line) {
         if (line.getStatus() != OrderStatus.NEW) return;
-        Product product = products.findByIdForUpdate(line.getProduct().getId()).orElseThrow();
         line.setStatus(OrderStatus.CANCELLED);
-        OrderService.releaseReserved(line, product);
+        OrderService.releaseReserved(line, products);
     }
 
     private List<Order> lines(Order head) {
