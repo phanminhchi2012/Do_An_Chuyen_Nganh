@@ -146,7 +146,7 @@ export default function CartPage() {
       const order = form.paymentMethod === 'VNPAY' ? await createCartVnpay(payload)
         : form.paymentMethod === 'ZALOPAY' ? await createCartZalopay(payload) : await createCartOrder(payload)
       if (form.paymentMethod === 'PAY_LATER')
-        window.sessionStorage.setItem('scalys-last-order-codes', JSON.stringify([order.publicCode]))
+        window.sessionStorage.setItem('scalys-last-order-codes', JSON.stringify(Array.isArray(order) ? order.map((line) => line.publicCode) : [order.publicCode]))
       let destination = form.paymentMethod === 'PAY_LATER' ? '/orders/thank-you' : order.checkoutUrl
       if (form.paymentMethod === 'ZALOPAY' && order.zalopayQrCode) {
         window.sessionStorage.setItem('scalys-zalopay-qr', JSON.stringify({ reference: order.paymentReference, code: order.zalopayQrCode }))
